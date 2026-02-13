@@ -1,0 +1,58 @@
+# Namespace 1: Python app connecting to first RDS instance.
+# Set DATABASE_URL in the Secret below (or apply with kustomize/envsubst).
+# Example: postgresql://admin:PASSWORD@rosa-demo-eks-rds-1.xxxx.us-west-2.rds.amazonaws.com:5432/demodb1
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: rds-demo-1
+  labels:
+    app: rds-demo
+    rds-instance: "1"
+    istio.io/dataplane-mode: ambient
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: rds-url
+  namespace: rds-demo-1
+type: Opaque
+stringData:
+  # Replace with your RDS 1 endpoint and credentials. Add ?sslmode=require if you see "server closed the connection unexpectedly".
+  # If password contains # or ?, URL-encode it (e.g. # -> %23).
+  DATABASE_URL: "postgresql://REPLACE_USER:REPLACE_PASSWORD@REPLACE_RDS1_ENDPOINT:5432/demodb1"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rds-connect-app
+  namespace: rds-demo-1
+  labels:
+    app: rds-connect-app
+    rds-instance: "1"
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: rds-connect-app
+  template:
+    metadata:
+      labels:
+        app: rds-connect-app
+        rds-instance: "1"
+    spec:
+      containers:
+        - name: app
+          # Build from app/Dockerfile and push to your registry; set image to your ECR or registry URL
+          image: REPLACE_ECR_OR_REGISTRY/rds-connect-app:latest
+          imagePullPolicy: Always
+          envFrom:
+            - secretRef:
+                name: rds-url
+          env:
+            - name: LOOP_INTERVAL_SEC
+              value: "20"
+          resources:
+            requests:
+              memory: "64Mi"
+              cpu: "100m"

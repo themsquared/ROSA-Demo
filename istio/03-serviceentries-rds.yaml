@@ -1,0 +1,37 @@
+# Each ServiceEntry is bound to a dedicated waypoint so only one RDS is visible per waypoint.
+# Then we allow by source namespace only (TCP authz has no "hosts" field).
+# Replace RDS1_ENDPOINT / RDS2_ENDPOINT or use envsubst; optional endpoints for STATIC resolution.
+---
+apiVersion: networking.istio.io/v1
+kind: ServiceEntry
+metadata:
+  name: rds-1
+  namespace: istio-egress
+  labels:
+    istio.io/use-waypoint: egress-waypoint-rds1
+spec:
+  hosts:
+    - ${RDS1_ENDPOINT}
+  location: MESH_EXTERNAL
+  ports:
+    - number: 5432
+      name: tcp-postgres
+      protocol: TCP
+  resolution: DNS
+---
+apiVersion: networking.istio.io/v1
+kind: ServiceEntry
+metadata:
+  name: rds-2
+  namespace: istio-egress
+  labels:
+    istio.io/use-waypoint: egress-waypoint-rds2
+spec:
+  hosts:
+    - ${RDS2_ENDPOINT}
+  location: MESH_EXTERNAL
+  ports:
+    - number: 5432
+      name: tcp-postgres
+      protocol: TCP
+  resolution: DNS

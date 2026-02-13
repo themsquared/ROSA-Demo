@@ -1,0 +1,41 @@
+# TCP AuthorizationPolicy cannot match on destination host (hosts is HTTP-only).
+# Each waypoint only receives traffic for one RDS (by ServiceEntry binding), so we allow
+# by source namespace + port only: rds-demo-1 on waypoint-rds1, rds-demo-2 on waypoint-rds2.
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: allow-rds-demo-1-only
+  namespace: istio-egress
+spec:
+  targetRefs:
+    - kind: Gateway
+      group: gateway.networking.k8s.io
+      name: egress-waypoint-rds1
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            namespaces: ["rds-demo-1"]
+      to:
+        - operation:
+            ports: ["5432"]
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: allow-rds-demo-2-only
+  namespace: istio-egress
+spec:
+  targetRefs:
+    - kind: Gateway
+      group: gateway.networking.k8s.io
+      name: egress-waypoint-rds2
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            namespaces: ["rds-demo-2"]
+      to:
+        - operation:
+            ports: ["5432"]
