@@ -1,177 +1,261 @@
-# EKS + 2 RDS Demo (us-west-2)
+# Istio Ambient Egress Workshop: RDS on Red Hat OpenShift on AWS (ROSA)
 
-This demo provisions **one AWS EKS cluster** and **two PostgreSQL RDS instances** in **us-west-2**, then runs a **containerized Python app** in **two namespaces**, each connecting to a different RDS instance via a dynamic `DATABASE_URL`.
+This workshop shows **Istio ambient egress** on **Red Hat OpenShift on AWS (ROSA)** with **two AWS RDS** (PostgreSQL) instances: a **single egress waypoint**, **ServiceEntries** for each RDS endpoint, and **AuthorizationPolicies that target ServiceEntries** (not the Gateway). Each app namespace can reach only its designated RDS instance.
 
-## What we're solving for:
-Often a customer will want to allow/restrict egress access from certain namespaces, principals, etc to outside resources (ala RDS in this case). Using L4 AuthorizationPolicies with a waypoint and proper ServiceEntries, we can effectively restrict access to only apps running in namespaces.
-![Ambient Istio Auth Policy](./assets/diagram.jpg "Waypoint AuthorizationPolicy Flow")
-
-## What's included
-
-- **Terraform**: VPC, one EKS cluster (1.29), and two RDS PostgreSQL 15 instances in private subnets (us-west-2). RDS is reachable only from EKS nodes.
-- **Python app**: `app/rds_connect.py` — connects using `DATABASE_URL` (or `DB_*` env vars), prints version/time, inserts a demo row. Supports `LOOP_INTERVAL_SEC` for long-running pods.
-- **Dockerfile**: `app/Dockerfile` — containerized app for Kubernetes.
-- **Kubernetes**: Two namespaces (`rds-demo-1`, `rds-demo-2`), each with a Secret (dynamic RDS URL) and a Deployment running the same image against a different RDS instance.
-
-## AWS credentials
-
-**Do not put AWS credentials in this repo.** Configure them on the machine where you run Terraform and the AWS CLI. Terraform’s AWS provider and the AWS CLI both use the standard credential chain.
-
-**Option A – AWS CLI (recommended for local use)**
-
-```bash
-aws configure
-```
-
-Enter your Access Key ID, Secret Access Key, and default region (e.g. `us-west-2`). This writes to `~/.aws/credentials` and `~/.aws/config`. Terraform and `aws eks update-kubeconfig` will use these.
-
-**Option B – Environment variables**
-
-```bash
-export AWS_ACCESS_KEY_ID=AKIA...
-export AWS_SECRET_ACCESS_KEY=...
-export AWS_REGION=us-west-2
-# If using temporary credentials (e.g. SSO):
-# export AWS_SESSION_TOKEN=...
-```
-
-Use these in your shell or in your CI/CD environment. Terraform and the AWS CLI will pick them up.
-
-**Option C – Named profile**
-
-```bash
-aws configure --profile myprofile
-```
-
-Then use that profile when running Terraform or AWS CLI:
-
-```bash
-export AWS_PROFILE=myprofile
-terraform plan
-```
-
-The **containerized Python app** does not use AWS credentials; it connects to RDS using the username and password in `DATABASE_URL`. If you later switch to IAM database authentication, you would configure credentials (or an IRSA role) for the pods separately.
-
-**Sharing this repo:** Do not commit `terraform/terraform.tfvars` or any `*.tfstate` files (they are in `.gitignore`). The checked-in manifests use placeholders (`REPLACE_*`, `CHANGE_ME`); replace them with your own values when deploying.
+**Assumptions:** You have a ROSA cluster with Istio in **ambient mode**, and **two RDS instances** already provisioned (e.g. in the same VPC). This README focuses only on **Istio configuration**—no cluster or RDS provisioning steps.
 
 ---
 
-## Prerequisites
+## Architecture (skimmable)
 
-- AWS credentials configured as above (with permissions for EKS, RDS, VPC, etc.)
-- Terraform >= 1.0
-- Docker (to build the app image)
-- `kubectl`
-- ECR or another container registry (or use a local image with `imagePullPolicy: IfNotPresent` on the kind/minikube node)
+- **Two RDS instances:** AWS RDS for PostgreSQL. Egress from the mesh to these endpoints is treated as external traffic.
+- **Two app namespaces:** `rds-demo-1` and `rds-demo-2`, **ambient-enabled**, each running an app that connects to one RDS endpoint.
+- **One egress waypoint** in `istio-egress`. All egress to RDS is routed through this waypoint.
+- **Two ServiceEntries** (one per RDS host), both bound to the **same** waypoint. They register the RDS hostnames and port 5432.
+- **Two AuthorizationPolicies**, each **targeting a ServiceEntry** (not the Gateway): only `rds-demo-1` → RDS 1, only `rds-demo-2` → RDS 2.
 
-## 1. Create EKS and 2 RDS instances (us-west-2)
-
-```bash
-cd terraform
-cp terraform.tfvars.example terraform.tfvars
-# Edit terraform.tfvars: set db_password (required)
-terraform init
-terraform plan
-terraform apply
+```mermaid
+flowchart LR
+  subgraph ns1["namespace: rds-demo-1 (ambient)"]
+    A1[app]
+  end
+  subgraph ns2["namespace: rds-demo-2 (ambient)"]
+    A2[app]
+  end
+  subgraph egress["istio-egress"]
+    WP[egress waypoint]
+    SE1[ServiceEntry rds-1]
+    SE2[ServiceEntry rds-2]
+    AP1[Authz → rds-1]
+    AP2[Authz → rds-2]
+  end
+  subgraph aws["AWS RDS"]
+    R1[RDS 1]
+    R2[RDS 2]
+  end
+  A1 -->|RDS1 endpoint:5432| WP
+  A2 -->|RDS2 endpoint:5432| WP
+  WP --> SE1 --> AP1 --> R1
+  WP --> SE2 --> AP2 --> R2
 ```
 
-Configure kubectl:
-
-```bash
-aws eks update-kubeconfig --region us-west-2 --name rosa-demo-eks
+```
+  rds-demo-1 (ambient)       rds-demo-2 (ambient)        istio-egress                    AWS RDS
+  ┌─────────────────┐        ┌─────────────────┐         ┌─────────────────────────────┐  ┌─────────────┐
+  │ app → RDS 1     │────────│ app → RDS 2     │─────────▶│ 1 waypoint                  │─▶│ RDS 1       │
+  └─────────────────┘        └─────────────────┘         │ ServiceEntry rds-1, rds-2   │  │ RDS 2       │
+                                                          │ Authz target ServiceEntry   │  └─────────────┘
+                                                          └─────────────────────────────┘
 ```
 
-Get RDS endpoints and DB names for the next step:
+---
 
-```bash
-terraform output -json rds_connection_info
-# Or individually:
-terraform output rds1_endpoint
-terraform output rds2_endpoint
-terraform output rds1_database_name
-terraform output rds2_database_name
+## 1. Prerequisites
+
+- **ROSA** cluster with **Istio ambient** installed (ztunnel, istiod, Gateway API CRDs).
+- **Two RDS for PostgreSQL** instances (endpoints and credentials). Use `sslmode=require` in `DATABASE_URL` when routing through the waypoint.
+- `kubectl` and a container registry for the demo app image.
+
+---
+
+## 2. Single egress waypoint
+
+Create the egress namespace and **one** waypoint Gateway:
+
+```yaml
+# istio/02-egress-waypoint.yaml
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: istio-egress
+  labels:
+    istio.io/dataplane-mode: ambient
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: egress-waypoint
+  namespace: istio-egress
+spec:
+  gatewayClassName: istio-waypoint
+  listeners:
+    - name: mesh
+      port: 15008
+      protocol: HBONE
+      allowedRoutes:
+        namespaces:
+          from: All
 ```
 
-## 2. Build and push the container image
-
-EKS nodes are **linux/amd64**. If you build on a Mac (e.g. Apple Silicon) you must build for that platform or you’ll get **“no match for platform in manifest”** when the pod pulls the image.
-
-From repo root:
-
 ```bash
-# Build for EKS (linux/amd64). Required when building on Mac ARM or other non-amd64 hosts.
-docker build --platform linux/amd64 -t rds-connect-app:latest ./app
+kubectl apply -f istio/02-egress-waypoint.yaml
+kubectl -n istio-egress rollout status deployment/egress-waypoint
 ```
 
-- **For EKS**: push to a registry your cluster can pull from (e.g. ECR), then set that image in the manifests:
+---
 
-  ```bash
-  aws ecr get-login-password --region us-west-2 | docker login --username AWS --password-stdin <account>.dkr.ecr.us-west-2.amazonaws.com
-  docker tag rds-connect-app:latest <account>.dkr.ecr.us-west-2.amazonaws.com/moore/rds-connect-app:latest
-  docker push <account>.dkr.ecr.us-west-2.amazonaws.com/moore/rds-connect-app:latest
-  ```
+## 3. ServiceEntries for RDS (both bound to the same waypoint)
 
-  Or build and push in one step for amd64 (replace `<account>` with your AWS account ID):
+Register the two RDS endpoints as **MESH_EXTERNAL** and bind both to the **single** egress waypoint. Set the RDS hostnames in `istio/03-serviceentries-rds.yaml` (replace `REPLACE_RDS1_ENDPOINT` and `REPLACE_RDS2_ENDPOINT` with your RDS instance endpoints, e.g. `mydb.xxxx.us-west-2.rds.amazonaws.com`).
 
-  ```bash
-  docker build --platform linux/amd64 -t <account>.dkr.ecr.us-west-2.amazonaws.com/rds-connect-app:latest ./app
-  aws ecr get-login-password --region us-west-2 | docker login --username AWS --password-stdin <account>.dkr.ecr.us-west-2.amazonaws.com
-  docker push <account>.dkr.ecr.us-west-2.amazonaws.com/rds-connect-app:latest
-  ```
+```yaml
+# istio/03-serviceentries-rds.yaml (excerpt)
+apiVersion: networking.istio.io/v1
+kind: ServiceEntry
+metadata:
+  name: rds-1
+  namespace: istio-egress
+  labels:
+    istio.io/use-waypoint: egress-waypoint
+spec:
+  hosts:
+    - mydb1.xxxx.us-west-2.rds.amazonaws.com   # your RDS 1 endpoint
+  location: MESH_EXTERNAL
+  ports:
+    - number: 5432
+      name: tcp-postgres
+      protocol: TCP
+  resolution: DNS
+---
+# rds-2 same pattern with your RDS 2 endpoint
+```
 
-  Then in `kubernetes/rds-demo-1.yaml` and `kubernetes/rds-demo-2.yaml`, set `image` to your ECR URL (replace `REPLACE_ECR_OR_REGISTRY`).
+```bash
+# Edit istio/03-serviceentries-rds.yaml with your RDS endpoints, then:
+kubectl apply -f istio/03-serviceentries-rds.yaml
+```
 
-- **For local Kubernetes (kind/minikube)**: load the image into the cluster and keep `image: rds-connect-app:latest` and `imagePullPolicy: IfNotPresent`.
+---
 
-## 3. Set dynamic RDS URLs and deploy to 2 namespaces
+## 4. AuthorizationPolicies targeting ServiceEntries (not the Gateway)
 
-Each namespace has its own Secret with `DATABASE_URL` pointing at one RDS instance.
+Policies are applied **to the ServiceEntry** so only the intended namespace can reach that RDS instance. **Do not** target the Gateway.
 
-Format: `postgresql://USER:PASSWORD@RDS_ENDPOINT:5432/DATABASE_NAME`
+```yaml
+# istio/04-egress-authz-serviceentry.yaml
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: allow-rds-demo-1-to-rds1
+  namespace: istio-egress
+spec:
+  targetRefs:
+    - kind: ServiceEntry
+      group: networking.istio.io
+      name: rds-1
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            namespaces: ["rds-demo-1"]
+      to:
+        - operation:
+            ports: ["5432"]
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: allow-rds-demo-2-to-rds2
+  namespace: istio-egress
+spec:
+  targetRefs:
+    - kind: ServiceEntry
+      group: networking.istio.io
+      name: rds-2
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            namespaces: ["rds-demo-2"]
+      to:
+        - operation:
+            ports: ["5432"]
+```
 
-1. Edit **`kubernetes/rds-demo-1.yaml`**: in the Secret `stringData.DATABASE_URL`, replace:
-   - `REPLACE_USER` → your RDS username (e.g. from tfvars `db_username`)
-   - `REPLACE_PASSWORD` → your `db_password` from tfvars
-   - `REPLACE_RDS1_ENDPOINT` → `terraform output -raw rds1_endpoint`
-   - Set `image` to your container image (replace `REPLACE_ECR_OR_REGISTRY`)
+```bash
+kubectl apply -f istio/04-egress-authz-serviceentry.yaml
+```
 
-2. Edit **`kubernetes/rds-demo-2.yaml`**: same for RDS 2 (`REPLACE_RDS2_ENDPOINT`, same user/password and image).
+**Note:** If your Istio version does not support `targetRefs` to `ServiceEntry`, you may need one waypoint per RDS and policies targeting the waypoint Gateway instead; this workshop uses a single waypoint and ServiceEntry-targeted policies where supported.
 
-3. Apply both namespaces (each file creates the namespace, Secret, and Deployment):
+---
+
+## 5. App namespaces (ambient) and RDS connection
+
+Deploy the two app namespaces so each connects to one RDS instance. The namespaces **rds-demo-1** and **rds-demo-2** are already **ambient-enabled** in the manifests.
+
+1. **Edit `kubernetes/rds-demo-1.yaml`**: In the Secret `stringData.DATABASE_URL`, set your RDS 1 endpoint, username, password, and database name. Use `?sslmode=require` (the app adds it if omitted). Set `image` to your container registry.
+2. **Edit `kubernetes/rds-demo-2.yaml`**: Same for RDS 2.
+
+Example `DATABASE_URL` format:
+
+```text
+postgresql://USER:PASSWORD@RDS_ENDPOINT:5432/DATABASE_NAME?sslmode=require
+```
+
+Then apply:
 
 ```bash
 kubectl apply -f kubernetes/rds-demo-1.yaml
 kubectl apply -f kubernetes/rds-demo-2.yaml
 ```
 
-4. Check pods and logs (each namespace runs the same app against a different RDS):
+---
 
-```bash
-kubectl get pods -n rds-demo-1 -n rds-demo-2
-kubectl logs -n rds-demo-1 deployment/rds-connect-app -f
-kubectl logs -n rds-demo-2 deployment/rds-connect-app -f
-```
+## 6. Verify
 
-You should see connection success, server version, and inserted rows for each RDS.
+1. **ServiceEntry status** (bound to waypoint):
 
-## 4. Run the Python script locally (optional)
+   ```bash
+   kubectl get serviceentry -n istio-egress -o wide
+   kubectl get serviceentry rds-1 rds-2 -n istio-egress -o yaml | grep -A5 "status:"
+   ```
 
-If RDS is reachable from your machine (e.g. bastion or temporary public access):
+   Look for waypoint-bound condition.
 
-```bash
-cd app
-pip install -r requirements.txt
-export DATABASE_URL="postgresql://admin:YOUR_PASSWORD@RDS1_ENDPOINT:5432/demodb1"
-python rds_connect.py
-```
+2. **Allowed access:**  
+   - Pods in `rds-demo-1` connecting to **RDS 1** → should succeed.  
+   - Pods in `rds-demo-2` connecting to **RDS 2** → should succeed.
 
-Or use separate env vars: `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`.
+3. **Denied access:**  
+   - Pods in `rds-demo-1` connecting to **RDS 2** → should be denied.  
+   - Pods in `rds-demo-2` connecting to **RDS 1** → should be denied.
 
-## Cleanup
+4. **Logs:**
+
+   ```bash
+   kubectl logs -n rds-demo-1 deployment/rds-connect-app -f
+   kubectl logs -n rds-demo-2 deployment/rds-connect-app -f
+   kubectl logs -n istio-egress deployment/egress-waypoint -c istio-proxy -f
+   ```
+
+---
+
+## 7. Cleanup
 
 ```bash
 kubectl delete -f kubernetes/rds-demo-1.yaml
 kubectl delete -f kubernetes/rds-demo-2.yaml
-cd terraform
-terraform destroy
+kubectl delete -f istio/04-egress-authz-serviceentry.yaml
+kubectl delete -f istio/03-serviceentries-rds.yaml
+kubectl delete -f istio/02-egress-waypoint.yaml
 ```
+
+---
+
+## Summary
+
+| Item | What we use |
+|------|-------------|
+| Platform | **Red Hat OpenShift on AWS (ROSA)** |
+| External DB | **Two AWS RDS** (PostgreSQL) instances |
+| Egress | **One** egress waypoint (Gateway) in `istio-egress` |
+| ServiceEntries | Two (rds-1, rds-2), both bound to the **same** waypoint |
+| Auth policies | **Target ServiceEntry** (rds-1, rds-2); do **not** target the Gateway |
+| App namespaces | `rds-demo-1`, `rds-demo-2`, **ambient-enabled**, each → one RDS only |
+
+This keeps the README focused on **Istio configuration** for RDS on ROSA so you can skim it and see how one waypoint, ServiceEntries, and ServiceEntry-targeted AuthorizationPolicies fit together.
+
+---
+
+**Other content in this repo:** The `terraform/` directory can be used to provision EKS and RDS if you need reference infrastructure; the workshop assumes RDS and cluster already exist. The `istio/04-egress-authz-rds.yaml` (and the older two-waypoint setup) use Gateway-targeted auth for a different pattern.

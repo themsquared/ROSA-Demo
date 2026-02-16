@@ -1,27 +1,13 @@
-# Enable access logs for both egress waypoints (TCP authz requires one waypoint per RDS).
+# Access logging for the single egress waypoint.
 apiVersion: telemetry.istio.io/v1
 kind: Telemetry
 metadata:
-  name: egress-waypoint-rds1-accesslogging
+  name: egress-waypoint-accesslogging
   namespace: istio-egress
 spec:
   targetRefs:
     - kind: Gateway
-      name: egress-waypoint-rds1
-      group: gateway.networking.k8s.io
-  accessLogging:
-    - providers:
-        - name: envoy
----
-apiVersion: telemetry.istio.io/v1
-kind: Telemetry
-metadata:
-  name: egress-waypoint-rds2-accesslogging
-  namespace: istio-egress
-spec:
-  targetRefs:
-    - kind: Gateway
-      name: egress-waypoint-rds2
+      name: egress-waypoint
       group: gateway.networking.k8s.io
   accessLogging:
     - providers:

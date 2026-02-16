@@ -1,0 +1,40 @@
+# AuthorizationPolicies target ServiceEntries (not the Gateway).
+# Only rds-demo-1 can reach RDS 1; only rds-demo-2 can reach RDS 2.
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: allow-rds-demo-1-to-rds1
+  namespace: istio-egress
+spec:
+  targetRefs:
+    - kind: ServiceEntry
+      group: networking.istio.io
+      name: rds-1
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            namespaces: ["rds-demo-1"]
+      to:
+        - operation:
+            ports: ["5432"]
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: allow-rds-demo-2-to-rds2
+  namespace: istio-egress
+spec:
+  targetRefs:
+    - kind: ServiceEntry
+      group: networking.istio.io
+      name: rds-2
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            namespaces: ["rds-demo-2"]
+      to:
+        - operation:
+            ports: ["5432"]

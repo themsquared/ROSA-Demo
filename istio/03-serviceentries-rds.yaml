@@ -1,6 +1,6 @@
-# Each ServiceEntry is bound to a dedicated waypoint so only one RDS is visible per waypoint.
-# Then we allow by source namespace only (TCP authz has no "hosts" field).
-# Replace RDS1_ENDPOINT / RDS2_ENDPOINT or use envsubst; optional endpoints for STATIC resolution.
+# Two ServiceEntries for AWS RDS (PostgreSQL), both bound to the single egress waypoint.
+# Replace RDS1_ENDPOINT / RDS2_ENDPOINT with your RDS instance endpoints (e.g. mydb.xxxx.us-west-2.rds.amazonaws.com).
+# Use envsubst or edit manually.
 ---
 apiVersion: networking.istio.io/v1
 kind: ServiceEntry
@@ -8,10 +8,10 @@ metadata:
   name: rds-1
   namespace: istio-egress
   labels:
-    istio.io/use-waypoint: egress-waypoint-rds1
+    istio.io/use-waypoint: egress-waypoint
 spec:
   hosts:
-    - ${RDS1_ENDPOINT}
+    - REPLACE_RDS1_ENDPOINT
   location: MESH_EXTERNAL
   ports:
     - number: 5432
@@ -25,10 +25,10 @@ metadata:
   name: rds-2
   namespace: istio-egress
   labels:
-    istio.io/use-waypoint: egress-waypoint-rds2
+    istio.io/use-waypoint: egress-waypoint
 spec:
   hosts:
-    - ${RDS2_ENDPOINT}
+    - REPLACE_RDS2_ENDPOINT
   location: MESH_EXTERNAL
   ports:
     - number: 5432
