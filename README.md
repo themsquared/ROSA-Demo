@@ -39,15 +39,6 @@ flowchart LR
   WP --> SE2 --> AP2 --> R2
 ```
 
-```
-  rds-demo-1 (ambient)       rds-demo-2 (ambient)        istio-egress                    AWS RDS
-  ┌─────────────────┐        ┌─────────────────┐         ┌─────────────────────────────┐  ┌─────────────┐
-  │ app → RDS 1     │────────│ app → RDS 2     │─────────▶│ 1 waypoint                  │─▶│ RDS 1       │
-  └─────────────────┘        └─────────────────┘         │ ServiceEntry rds-1, rds-2   │  │ RDS 2       │
-                                                          │ Authz target ServiceEntry   │  └─────────────┘
-                                                          └─────────────────────────────┘
-```
-
 ---
 
 ## 1. Prerequisites
