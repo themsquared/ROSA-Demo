@@ -1,0 +1,11 @@
+# Mesh-wide PeerAuthentication enforcing STRICT mTLS across all ambient mesh namespaces.
+# Applied in istio-system with no selector so it covers the entire mesh.
+---
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata:
+  name: default
+  namespace: istio-system
+spec:
+  mtls:
+    mode: STRICT

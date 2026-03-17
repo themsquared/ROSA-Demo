@@ -1,0 +1,3 @@
+manager:
+  env:
+    MANAGE_GATEWAY_API_CRD: "false"

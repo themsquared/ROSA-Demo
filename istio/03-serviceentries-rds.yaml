@@ -11,7 +11,7 @@ metadata:
     istio.io/use-waypoint: egress-waypoint
 spec:
   hosts:
-    - REPLACE_RDS1_ENDPOINT
+    - RDS_1_ENDPOINT
   location: MESH_EXTERNAL
   ports:
     - number: 5432
@@ -28,7 +28,7 @@ metadata:
     istio.io/use-waypoint: egress-waypoint
 spec:
   hosts:
-    - REPLACE_RDS2_ENDPOINT
+    - RDS_2_ENDPOINT
   location: MESH_EXTERNAL
   ports:
     - number: 5432

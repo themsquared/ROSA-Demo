@@ -1,6 +1,6 @@
 # Namespace 1: Python app connecting to first RDS instance.
 # Set DATABASE_URL in the Secret below (or apply with kustomize/envsubst).
-# Example: postgresql://admin:PASSWORD@rosa-demo-eks-rds-1.xxxx.us-west-2.rds.amazonaws.com:5432/demodb1
+# Example: postgresql://USER:PASSWORD@RDS_1_ENDPOINT:5432/DATABASE_NAME?sslmode=require
 ---
 apiVersion: v1
 kind: Namespace
@@ -20,7 +20,7 @@ type: Opaque
 stringData:
   # Replace with your RDS 1 endpoint and credentials. Add ?sslmode=require if you see "server closed the connection unexpectedly".
   # If password contains # or ?, URL-encode it (e.g. # -> %23).
-  DATABASE_URL: "postgresql://REPLACE_USER:REPLACE_PASSWORD@REPLACE_RDS1_ENDPOINT:5432/demodb1"
+  DATABASE_URL: "postgresql://USER:PASSWORD@RDS_1_ENDPOINT:5432/DATABASE_NAME?sslmode=require"
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -44,7 +44,7 @@ spec:
       containers:
         - name: app
           # Build from app/Dockerfile and push to your registry; set image to your ECR or registry URL
-          image: REPLACE_ECR_OR_REGISTRY/rds-connect-app:latest
+          image: YOUR_REGISTRY/rds-connect:latest
           imagePullPolicy: Always
           envFrom:
             - secretRef:

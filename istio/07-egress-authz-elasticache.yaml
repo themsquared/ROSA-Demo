@@ -1,0 +1,42 @@
+# AuthorizationPolicies target ServiceEntries (not the Gateway).
+# 1. Allow outbound to elasticache-1 ONLY from namespace rds-demo-1.
+# 2. Allow outbound to elasticache-2 ONLY from namespace rds-demo-2.
+# All other sources are implicitly denied by Istio's default-deny in ambient mode.
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: allow-rds-demo-1-to-elasticache1
+  namespace: istio-egress
+spec:
+  targetRefs:
+    - kind: ServiceEntry
+      group: networking.istio.io
+      name: elasticache-1
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            namespaces: ["ec-demo-1"]
+      to:
+        - operation:
+            ports: ["6379"]
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: allow-rds-demo-2-to-elasticache2
+  namespace: istio-egress
+spec:
+  targetRefs:
+    - kind: ServiceEntry
+      group: networking.istio.io
+      name: elasticache-2
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            namespaces: ["ec-demo-2"]
+      to:
+        - operation:
+            ports: ["6379"]

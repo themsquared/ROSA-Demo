@@ -1,0 +1,38 @@
+# Two ServiceEntries for AWS ElastiCache (Redis), both bound to the single egress waypoint.
+# Replace CACHE1_ENDPOINT / CACHE2_ENDPOINT with your ElastiCache node or primary endpoints
+# (e.g. rosa-cache-1.xxxxxx.0001.use1.cache.amazonaws.com).
+# Use envsubst or edit manually.
+---
+apiVersion: networking.istio.io/v1
+kind: ServiceEntry
+metadata:
+  name: elasticache-1
+  namespace: istio-egress
+  labels:
+    istio.io/use-waypoint: egress-waypoint
+spec:
+  hosts:
+    - rosa-cache-1.xxxxxx.0001.use1.cache.amazonaws.com
+  location: MESH_EXTERNAL
+  ports:
+    - number: 6379
+      name: tcp-redis
+      protocol: TCP
+  resolution: DNS
+---
+apiVersion: networking.istio.io/v1
+kind: ServiceEntry
+metadata:
+  name: elasticache-2
+  namespace: istio-egress
+  labels:
+    istio.io/use-waypoint: egress-waypoint
+spec:
+  hosts:
+    - rosa-cache-2.xxxxxx.0001.use1.cache.amazonaws.com
+  location: MESH_EXTERNAL
+  ports:
+    - number: 6379
+      name: tcp-redis
+      protocol: TCP
+  resolution: DNS

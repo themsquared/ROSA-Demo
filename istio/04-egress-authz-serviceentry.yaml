@@ -1,5 +1,7 @@
 # AuthorizationPolicies target ServiceEntries (not the Gateway).
-# Only rds-demo-1 can reach RDS 1; only rds-demo-2 can reach RDS 2.
+# 1. Deny anything to rds-1 EXCEPT namespace rds-demo-1 (allow outbound to rds1).
+# 2. Deny anything to rds-2 EXCEPT namespace rds-demo-2 (allow outbound to rds2).
+# Explicit DENY (notNamespaces) + ALLOW so only the intended namespace can reach each RDS.
 ---
 apiVersion: security.istio.io/v1
 kind: AuthorizationPolicy

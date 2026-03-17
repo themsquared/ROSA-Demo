@@ -1,6 +1,6 @@
 # Namespace 2: Python app connecting to second RDS instance.
 # Set DATABASE_URL in the Secret below for RDS 2.
-# Example: postgresql://admin:PASSWORD@rosa-demo-eks-rds-2.xxxx.us-west-2.rds.amazonaws.com:5432/demodb2
+# Example: postgresql://USER:PASSWORD@RDS_2_ENDPOINT:5432/DATABASE_NAME?sslmode=require
 ---
 apiVersion: v1
 kind: Namespace
@@ -19,7 +19,7 @@ metadata:
 type: Opaque
 stringData:
   # Replace with your RDS 2 endpoint and credentials. Add ?sslmode=require if needed.
-  DATABASE_URL: "postgresql://REPLACE_USER:REPLACE_PASSWORD@REPLACE_RDS2_ENDPOINT:5432/demodb2"
+  DATABASE_URL: "postgresql://USER:PASSWORD@RDS_2_ENDPOINT:5432/DATABASE_NAME?sslmode=require"
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -42,7 +42,7 @@ spec:
     spec:
       containers:
         - name: app
-          image: REPLACE_ECR_OR_REGISTRY/rds-connect-app:latest
+          image: YOUR_REGISTRY/rds-connect:latest
           imagePullPolicy: Always
           envFrom:
             - secretRef:
